@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.db
+*.db-wal
+*.db-shm
+signer.key
+.venv/
+*.egg-info/
+dist/
+build/
