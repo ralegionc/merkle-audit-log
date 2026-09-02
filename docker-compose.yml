@@ -1,0 +1,66 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      MERKLE_STH_INTERVAL_MS: "2000"   # publish a signed head every 2s
+    volumes:
+      - merkle-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Gossip hub: auditors pool their observed signed tree heads here. It learns
+  # the log's public key from the api and flags any same-size/different-root
+  # equivocation -- i.e. a split view.
+  gossip:
+    build: .
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      MERKLE_LOG_URL: http://api:8000
+      MERKLE_HUB_DB: /data/gossip.db
+    ports:
+      - "8001:8001"
+    volumes:
+      - gossip-data:/data
+    command: ["uvicorn", "--factory", "auditor.hub_api:build_default_hub", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8001/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Two independent auditors watching the same log and gossiping to the hub.
+  # If the log ever showed them different histories, the hub would catch it.
+  auditor-1:
+    build: .
+    depends_on:
+      api:
+        condition: service_healthy
+      gossip:
+        condition: service_healthy
+    volumes:
+      - auditor1-data:/data
+    command: ["python", "-m", "auditor.auditor", "--url", "http://api:8000", "--gossip", "http://gossip:8001", "--state", "/data/a1.db", "--interval", "5", "--max-age-ms", "8000"]
+
+  auditor-2:
+    build: .
+    depends_on:
+      api:
+        condition: service_healthy
+      gossip:
+        condition: service_healthy
+    volumes:
+      - auditor2-data:/data
+    command: ["python", "-m", "auditor.auditor", "--url", "http://api:8000", "--gossip", "http://gossip:8001", "--state", "/data/a2.db", "--interval", "5", "--max-age-ms", "8000"]
+
+volumes:
+  merkle-data:
+  gossip-data:
+  auditor1-data:
+  auditor2-data:
